@@ -171,7 +171,7 @@ body.is-staff .editoronly{display:none !important}
     <div class="jobadd">
       <input type="text" id="jiName" list="itemList" placeholder="Item to order for a job..."><datalist id="itemList"></datalist>
       <input type="number" id="jiQty" min="1" value="1">
-      <input type="text" id="jiSup" list="supList" placeholder="Supplier..." style="flex:0 1 170px;min-width:140px"><datalist id="supList"><option>Commsplus</option><option>UMART</option><option>ILAN</option></datalist>
+      <input type="text" id="jiSup" list="supList" placeholder="Supplier..." style="flex:0 1 170px;min-width:140px"><datalist id="supList"><option>Commsplus</option><option>UMART</option></datalist>
       <button class="btn" id="jiAdd">Add</button>
     </div>
     <div id="jiMsg" style="padding:0 10px 10px;font-size:12.5px;color:#146c39;font-weight:600"></div>
@@ -187,7 +187,7 @@ var SB_KEY = "sb_publishable_zumtLkxdCMDqaDie_Zhf3A_-2FCKYPP";
 var sb = window.supabase.createClient(SB_URL, SB_KEY);
 var TODAY = new Date().toISOString().slice(0,10);
 var state = { items:[], jobs:[], role:"staff", email:null };
-var sortK="cost", sortDir=-1;
+var sortK="item", sortDir=1;
 
 function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 function fmt(n){ return "$"+Number(n).toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2}); }
@@ -337,7 +337,7 @@ function render(){
   rows.sort(function(a,b){ var x=a[sortK], y=b[sortK]; if(typeof x==="string"){x=x.toLowerCase();y=(""+y).toLowerCase();} return x<y?-sortDir:x>y?sortDir:0; });
 
   var groups={}; rows.forEach(function(r){ (groups[r.supplier]=groups[r.supplier]||[]).push(r); });
-  var keys=Object.keys(groups).sort(function(a,b){ return groups[b].reduce(function(s,r){return s+r.outCost;},0)-groups[a].reduce(function(s,r){return s+r.outCost;},0); });
+  var keys=Object.keys(groups).sort(function(a,b){ return a.toLowerCase()<b.toLowerCase()?-1:a.toLowerCase()>b.toLowerCase()?1:0; });
   var html="",zi=0;
   keys.forEach(function(g){
     var grp=groups[g], gU=0,gC=0; grp.forEach(function(r){gU+=r.outstanding;gC+=r.outCost;});
@@ -395,7 +395,7 @@ async function addJob(){
   var qty=parseInt(document.getElementById("jiQty").value,10);
   var sup=document.getElementById("jiSup").value.trim();
   if(!name || isNaN(qty) || qty<1 || !sup) return;
-  var canon={commsplus:"Commsplus",umart:"UMART",ilan:"ILAN"};
+  var canon={commsplus:"Commsplus",umart:"UMART"};
   sup = canon[sup.toLowerCase()] || (sup.charAt(0).toUpperCase()+sup.slice(1));
   var nkey=function(x){return String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"");};
   var match=state.items.filter(function(x){ return x.supplier===sup && (nkey(x.item)===nkey(name) || (x.sku && nkey(x.sku)===nkey(name))); })[0];
