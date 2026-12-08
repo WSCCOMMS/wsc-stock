@@ -472,8 +472,9 @@ function bind(){
       var raw=state.items.filter(function(x){return x.id===id;})[0]; if(!raw) return;
       openNeed({ title:"Need stock", sub:raw.item+" \u00b7 "+raw.supplier,
         save: async function(d){
-          var cur=+raw.job_demand||0; raw.job_demand=cur+d.qty;
-          await sb.from("items").update({job_demand:cur+d.qty}).eq("id",id);
+          var rr=await sb.rpc("add_job_demand",{p_id:id,p_qty:d.qty});
+          if(rr.error) throw new Error(rr.error.message);
+          raw.job_demand=rr.data;
           await logDemand(raw,d);
           debounceFetch();
         }});
@@ -546,9 +547,9 @@ async function addJob(){
   openNeed({ title:"What is this for?", sub:name+" \u00b7 "+sup, qty:qty,
     save: async function(d){
       if(match){
-        var cur=+match.job_demand||0, tot=cur+d.qty;
-        match.job_demand=tot;
-        await sb.from("items").update({job_demand:tot}).eq("id",match.id);
+        var rr=await sb.rpc("add_job_demand",{p_id:match.id,p_qty:d.qty});
+        if(rr.error) throw new Error(rr.error.message);
+        var tot=rr.data; match.job_demand=tot;
         await logDemand(match,d);
         jiMsg("Added "+d.qty+" to "+match.item+" \u2014 now "+tot+" needed. It\u2019s on the stock line above, not a separate one-off.");
       } else {
