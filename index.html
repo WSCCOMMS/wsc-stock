@@ -70,6 +70,17 @@ tr.muted .itemname{color:#a0acba}
 .rep td.n,.rep th.n{text-align:right;font-variant-numeric:tabular-nums}
 .rep .big{font-size:20px;font-weight:800;color:#0f2d55}
 .rep .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:6px}
+#needBack{display:none;position:fixed;inset:0;background:rgba(15,45,85,.45);z-index:90;align-items:center;justify-content:center;padding:16px}
+#needBox{background:#fff;border-radius:14px;padding:20px;max-width:420px;width:100%;box-shadow:0 10px 40px rgba(15,45,85,.3)}
+#needBox h3{color:#0f2d55;font-size:17px;margin-bottom:2px}
+#needBox .sub2{font-size:12.5px;color:#5a6b7d;margin-bottom:14px}
+#needBox label{display:block;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#6a7888;font-weight:700;margin:10px 0 4px}
+#needBox input[type=text],#needBox input[type=number],#needBox select{width:100%;font-size:15px;padding:10px 12px;border:1px solid #c8d4e1;border-radius:9px}
+.segs{display:flex;gap:8px;flex-wrap:wrap}
+.seg{flex:1;min-width:92px;text-align:center;padding:10px 6px;border:2px solid #c8d4e1;border-radius:10px;cursor:pointer;font-size:13.5px;font-weight:600;color:#3a4a5d;background:#fbfdff}
+.seg.on{border-color:#2493d1;background:#eaf5fc;color:#0f2d55}
+#needErr{color:#b21f1f;font-size:12.5px;font-weight:600;min-height:16px;margin-top:8px}
+.needbtn{font-size:11px;padding:3px 9px;border-radius:6px;border:1px solid #2e9b57;background:#fff;color:#1f7a45;cursor:pointer;font-weight:700;margin-top:4px}
 .rep .c{background:#f6f9fc;border-radius:10px;padding:10px 12px}
 .rep .c .l{font-size:10.5px;color:#6a7888;text-transform:uppercase;letter-spacing:.04em;font-weight:700}
 .rep .none{color:#8a978f;font-size:12.5px;padding:4px 0}
@@ -223,6 +234,38 @@ body.is-staff .editoronly{display:none !important}
   </div>
 
   <div class="foot" id="foot"></div>
+
+  <div id="needBack">
+    <div id="needBox">
+      <h3 id="needTitle">Need stock</h3>
+      <div class="sub2" id="needSub"></div>
+      <label>How many?</label>
+      <input type="number" id="needQty" min="1" value="1">
+      <label>What is it for?</label>
+      <div class="segs" id="needPurpose">
+        <div class="seg on" data-v="install">Install</div>
+        <div class="seg" data-v="scr">SCR / service</div>
+        <div class="seg" data-v="stock">Stock top-up</div>
+      </div>
+      <div id="needCustWrap">
+        <label>Customer</label>
+        <input type="text" id="needCust" placeholder="Who is it for?">
+      </div>
+      <div id="needFundWrap">
+        <label>How is it funded?</label>
+        <div class="segs" id="needFund">
+          <div class="seg" data-v="finance">Finance</div>
+          <div class="seg" data-v="cash">Cash</div>
+          <div class="seg on" data-v="cloud">Cloud (we fund)</div>
+        </div>
+      </div>
+      <div id="needErr"></div>
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <button class="btn" id="needSave" style="flex:1">Add</button>
+        <button class="btn ghost" id="needCancel" style="flex:0 0 100px">Cancel</button>
+      </div>
+    </div>
+  </div>
 </div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -348,7 +391,7 @@ function rowHtml(r, zi){
   var cls="zebra"+(zi%2)+(r.ordered>0?" ordered":(r.order>0?" needsorder":" muted"));
   var price = canEdit()? '<input class="cellinput price" data-id="'+r.id+'" data-f="price" type="number" min="0" step="0.01" value="'+r.price.toFixed(2)+'">' : '<span class="txtval">'+fmt(r.price)+'</span>';
   return '<tr class="'+cls+'" data-id="'+r.id+'">'
-    +'<td><span class="itemname">'+esc(r.item)+'</span>'+(r.jobd>0?' <span class="jobtag dem">+'+r.jobd+' for jobs</span>':'')+note+'</td>'
+    +'<td><span class="itemname">'+esc(r.item)+'</span>'+(r.jobd>0?' <span class="jobtag dem">+'+r.jobd+' for jobs</span>':'')+note+'<div><button class="needbtn" data-need="'+r.id+'">+ Need stock</button></div></td>'
     +'<td class="sku">'+esc(r.sku||"-")+'</td>'
     +'<td class="num noprint">'+numCell(r.id,"min",r.min)+'</td>'
     +'<td class="num noprint">'+numCell(r.id,"sold",r.sold)+'</td>'
@@ -423,6 +466,19 @@ function bind(){
       updateItem(id, patch);
     });
   });
+  tb.querySelectorAll("button[data-need]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var id=btn.getAttribute("data-need");
+      var raw=state.items.filter(function(x){return x.id===id;})[0]; if(!raw) return;
+      openNeed({ title:"Need stock", sub:raw.item+" \u00b7 "+raw.supplier,
+        save: async function(d){
+          var cur=+raw.job_demand||0; raw.job_demand=cur+d.qty;
+          await sb.from("items").update({job_demand:cur+d.qty}).eq("id",id);
+          await logDemand(raw,d);
+          debounceFetch();
+        }});
+    });
+  });
   tb.querySelectorAll(".minibtn").forEach(function(btn){
     btn.addEventListener("click", async function(){
       var id=this.getAttribute("data-id"), act=this.getAttribute("data-act"), isJob=this.getAttribute("data-job")==="1", jrem=this.getAttribute("data-jrem");
@@ -438,17 +494,9 @@ function bind(){
         if(qtyAns===null) return;
         var oq=parseInt(qtyAns,10); if(isNaN(oq)||oq<1) return;
         var ref=prompt("Order reference / PO (optional):","")||"";
-        var pAns=(prompt("What is this for?\n\n  S = stock replenishment\n  I = a customer install","S")||"").trim().toUpperCase();
-        var purpose=(pAns.charAt(0)==="I")?"install":"stock";
-        var cust="", fund="";
-        if(purpose==="install"){
-          cust=prompt("Customer name:","")||"";
-          var fAns=(prompt("How is it funded?\n\n  F = Finance\n  C = Cash (customer pays upfront)\n  L = Cloud (we fund it, no upfront)","L")||"").trim().toUpperCase();
-          fund = fAns.charAt(0)==="F" ? "finance" : fAns.charAt(0)==="C" ? "cash" : "cloud";
-        }
         var already=+r.ordered||0;
         updateItem(id,{ordered:already+oq, ordered_date:TODAY, order_ref:ref});
-        await sb.from("order_log").insert({item_id:r.id,item_name:r.item,supplier:r.supplier,qty:oq,unit_price:r.price,order_ref:ref,purpose:purpose,customer:cust,funding:fund,ordered_date:TODAY,created_by:state.email});
+        await sb.from("order_log").insert({item_id:r.id,item_name:r.item,supplier:r.supplier,qty:oq,unit_price:r.price,order_ref:ref,purpose:"replenishment",ordered_date:TODAY,created_by:state.email});
         debounceFetch();
       }
       else if(act==="recv"){
@@ -495,17 +543,74 @@ async function addJob(){
   sup = canon[sup.toLowerCase()] || (sup.charAt(0).toUpperCase()+sup.slice(1));
   var nkey=function(x){return String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"");};
   var match=state.items.filter(function(x){ return x.supplier===sup && (nkey(x.item)===nkey(name) || (x.sku && nkey(x.sku)===nkey(name))); })[0];
-  document.getElementById("jiName").value=""; document.getElementById("jiQty").value="1";
-  if(match){
-    var cur=+match.job_demand||0, tot=cur+qty;
-    match.job_demand=tot;
-    await sb.from("items").update({job_demand:tot}).eq("id",match.id);
-    jiMsg("Added "+qty+" to "+match.item+" \u2014 now "+tot+" needed for jobs. It\u2019s on the stock line above, not a separate one-off.");
-  } else {
-    await sb.from("job_items").insert({ item:name, qty:qty, supplier:sup, ordered:false });
-    jiMsg("Added as a one-off: "+name+" \u00d7 "+qty+".");
-  }
-  debounceFetch();
+  openNeed({ title:"What is this for?", sub:name+" \u00b7 "+sup, qty:qty,
+    save: async function(d){
+      if(match){
+        var cur=+match.job_demand||0, tot=cur+d.qty;
+        match.job_demand=tot;
+        await sb.from("items").update({job_demand:tot}).eq("id",match.id);
+        await logDemand(match,d);
+        jiMsg("Added "+d.qty+" to "+match.item+" \u2014 now "+tot+" needed. It\u2019s on the stock line above, not a separate one-off.");
+      } else {
+        await sb.from("job_items").insert({ item:name, qty:d.qty, supplier:sup, ordered:false });
+        await logDemand({id:null,item:name,supplier:sup},d);
+        jiMsg("Added as a one-off: "+name+" \u00d7 "+d.qty+".");
+      }
+      document.getElementById("jiName").value=""; document.getElementById("jiQty").value="1";
+      debounceFetch();
+    }});
+}
+
+/* ---------- NEED STOCK DIALOG ---------- */
+var needCtx=null;
+function segPick(wrap,val){ wrap.querySelectorAll(".seg").forEach(function(d){ d.classList.toggle("on", d.getAttribute("data-v")===val); }); }
+function segVal(wrap){ var d=wrap.querySelector(".seg.on"); return d?d.getAttribute("data-v"):""; }
+function needSync(){
+  var p=segVal(document.getElementById("needPurpose"));
+  document.getElementById("needCustWrap").style.display = (p==="stock")?"none":"block";
+  document.getElementById("needFundWrap").style.display = (p==="install")?"block":"none";
+}
+function openNeed(ctx){
+  needCtx=ctx;
+  document.getElementById("needTitle").textContent = ctx.title||"Need stock";
+  document.getElementById("needSub").textContent = ctx.sub||"";
+  document.getElementById("needQty").value = ctx.qty||1;
+  segPick(document.getElementById("needPurpose"),"install");
+  segPick(document.getElementById("needFund"),"cloud");
+  document.getElementById("needCust").value="";
+  document.getElementById("needErr").textContent="";
+  needSync();
+  document.getElementById("needBack").style.display="flex";
+  setTimeout(function(){document.getElementById("needQty").focus();},50);
+}
+function closeNeed(){ document.getElementById("needBack").style.display="none"; needCtx=null; }
+document.getElementById("needPurpose").addEventListener("click", function(e){
+  var d=e.target.closest(".seg"); if(!d) return; segPick(this,d.getAttribute("data-v")); needSync();
+  document.getElementById("needErr").textContent="";
+});
+document.getElementById("needFund").addEventListener("click", function(e){
+  var d=e.target.closest(".seg"); if(!d) return; segPick(this,d.getAttribute("data-v"));
+});
+document.getElementById("needCancel").addEventListener("click", closeNeed);
+document.getElementById("needBack").addEventListener("click", function(e){ if(e.target===this) closeNeed(); });
+document.getElementById("needSave").addEventListener("click", async function(){
+  if(!needCtx) return;
+  var qty=parseInt(document.getElementById("needQty").value,10);
+  var purpose=segVal(document.getElementById("needPurpose"));
+  var cust=document.getElementById("needCust").value.trim();
+  var fund=(purpose==="install")?segVal(document.getElementById("needFund")):"";
+  var err=document.getElementById("needErr");
+  if(isNaN(qty)||qty<1){ err.textContent="Enter how many you need."; return; }
+  if(purpose!=="stock" && !cust){ err.textContent="Enter the customer name."; return; }
+  var btn=this; btn.disabled=true; btn.textContent="Saving...";
+  try{
+    await needCtx.save({qty:qty,purpose:purpose,customer:cust,funding:fund});
+    closeNeed();
+  }catch(e){ err.textContent="Could not save: "+e.message; }
+  btn.disabled=false; btn.textContent="Add";
+});
+async function logDemand(it,d){
+  await sb.from("demand_log").insert({item_id:it.id||null,item_name:it.item,supplier:it.supplier,qty:d.qty,purpose:d.purpose,customer:d.customer,funding:d.funding,needed_date:TODAY,created_by:state.email});
 }
 
 /* ---------- MONTHLY REPORT ---------- */
@@ -517,42 +622,44 @@ async function buildReport(){
   var B=monthBounds(ym), el=document.getElementById("repBody");
   el.innerHTML='<div class="none">Loading…</div>';
   var ol=await sb.from("order_log").select("*").gte("ordered_date",B.from).lt("ordered_date",B.to).order("ordered_date");
+  var dl=await sb.from("demand_log").select("*").gte("needed_date",B.from).lt("needed_date",B.to).order("needed_date");
   var ph=await sb.from("price_history").select("*").gte("changed_at",B.from).lt("changed_at",B.to).order("changed_at");
-  var orders=ol.data||[], prices=ph.data||[];
+  var orders=ol.data||[], prices=ph.data||[], dem=dl.data||[];
   var openNow=state.items.map(rec).filter(function(r){return r.ordered>0;});
 
   var val=function(a){return a.reduce(function(s,o){return s+o.qty*(+o.unit_price||0);},0);};
-  var byFund={stock:[],finance:[],cash:[],cloud:[]};
-  orders.forEach(function(o){ var k=o.purpose==="stock"?"stock":(o.funding||"cloud"); if(byFund[k]) byFund[k].push(o); });
-  var cloudMonth=val(byFund.cloud);
-
-  var allCloud=await sb.from("order_log").select("qty,unit_price").eq("funding","cloud").lt("ordered_date",B.to);
-  var cloudCum=(allCloud.data||[]).reduce(function(s,o){return s+o.qty*(+o.unit_price||0);},0);
+  var price4=function(n){ var it=state.items.filter(function(x){return x.item===n;})[0]; return it?(+it.unit_price||0):0; };
+  var dval=function(a){return a.reduce(function(acc,o){return acc+o.qty*price4(o.item_name);},0);};
+  var byFund={stock:[],finance:[],cash:[],cloud:[],scr:[]};
+  dem.forEach(function(o){ var k = o.purpose==="stock" ? "stock" : o.purpose==="scr" ? "scr" : (o.funding||"cloud"); if(byFund[k]) byFund[k].push(o); });
+  var cloudMonth=dval(byFund.cloud);
+  var allCloud=await sb.from("demand_log").select("item_name,qty").eq("funding","cloud").lt("needed_date",B.to);
+  var cloudCum=(allCloud.data||[]).reduce(function(acc,o){return acc+o.qty*price4(o.item_name);},0);
 
   var h='<div class="rep">';
   h+='<div style="color:#5a6b7d;font-size:12.5px;margin-bottom:8px">'+B.label+' &middot; all figures ex GST</div>';
   h+='<div class="cards">'
-    +'<div class="c"><div class="l">Orders placed</div><div class="big">'+orders.length+'</div></div>'
-    +'<div class="c"><div class="l">Order value</div><div class="big">'+money(val(orders))+'</div></div>'
+    +'<div class="c"><div class="l">Stock needed</div><div class="big">'+dem.reduce(function(s,o){return s+o.qty;},0)+'</div></div>'
+    +'<div class="c"><div class="l">Ordered value</div><div class="big">'+money(val(orders))+'</div></div>'
     +'<div class="c"><div class="l">Cloud funded</div><div class="big">'+money(cloudMonth)+'</div></div>'
     +'<div class="c"><div class="l">On back order now</div><div class="big">'+openNow.reduce(function(s,r){return s+r.ordered;},0)+'</div></div>'
     +'</div>';
 
-  h+='<h4>What the stock was ordered for</h4>';
-  var names={stock:"Stock replenishment",finance:"Install &middot; Finance",cash:"Install &middot; Cash (customer paid upfront)",cloud:"Install &middot; Cloud (we funded it)"};
+  h+='<h4>What the stock was needed for</h4>';
+  var names={finance:"Install &middot; Finance",cash:"Install &middot; Cash (customer paid upfront)",cloud:"Install &middot; Cloud (we funded it)",scr:"SCR / service work",stock:"Stock top-up"};
   h+='<table><tr><th>Category</th><th class="n">Lines</th><th class="n">Units</th><th class="n">Value</th></tr>';
-  ["stock","finance","cash","cloud"].forEach(function(k){
-    var a=byFund[k]; h+='<tr><td>'+names[k]+'</td><td class="n">'+a.length+'</td><td class="n">'+a.reduce(function(s,o){return s+o.qty;},0)+'</td><td class="n">'+money(val(a))+'</td></tr>';
+  ["finance","cash","cloud","scr","stock"].forEach(function(k){
+    var a=byFund[k]; h+='<tr><td>'+names[k]+'</td><td class="n">'+a.length+'</td><td class="n">'+a.reduce(function(s,o){return s+o.qty;},0)+'</td><td class="n">'+money(dval(a))+'</td></tr>';
   });
   h+='</table>';
   h+='<div style="background:#e9f3fb;border:1px solid #cfe1f2;border-radius:10px;padding:10px 13px;margin:10px 0;font-size:13px;color:#1c4a78">'
     +'<b>Cloud exposure</b> — hardware WSC funded with no upfront payment: <b>'+money(cloudMonth)+'</b> this month, <b>'+money(cloudCum)+'</b> cumulative to date.</div>';
 
-  var ins=orders.filter(function(o){return o.purpose==="install";});
-  h+='<h4>Installs</h4>';
-  if(!ins.length) h+='<div class="none">No install stock ordered this month.</div>';
-  else{ h+='<table><tr><th>Customer</th><th>Item</th><th class="n">Qty</th><th>Funding</th><th class="n">Value</th><th>Ordered</th></tr>';
-    ins.forEach(function(o){ h+='<tr><td>'+esc(o.customer||"—")+'</td><td>'+esc(o.item_name)+'</td><td class="n">'+o.qty+'</td><td>'+esc((o.funding||"").toUpperCase())+'</td><td class="n">'+money(o.qty*o.unit_price)+'</td><td>'+o.ordered_date+'</td></tr>'; });
+  var ins=dem.filter(function(o){return o.purpose!=="stock";});
+  h+='<h4>Installs &amp; service work</h4>';
+  if(!ins.length) h+='<div class="none">Nothing recorded against a customer this month.</div>';
+  else{ h+='<table><tr><th>Customer</th><th>Item</th><th class="n">Qty</th><th>Type</th><th>Funding</th><th class="n">Value</th><th>Date</th></tr>';
+    ins.forEach(function(o){ h+='<tr><td>'+esc(o.customer||"—")+'</td><td>'+esc(o.item_name)+'</td><td class="n">'+o.qty+'</td><td>'+(o.purpose==="scr"?"SCR":"Install")+'</td><td>'+esc((o.funding||"—").toUpperCase())+'</td><td class="n">'+money(o.qty*price4(o.item_name))+'</td><td>'+o.needed_date+'</td></tr>'; });
     h+='</table>'; }
 
   h+='<h4>Price changes</h4>';
