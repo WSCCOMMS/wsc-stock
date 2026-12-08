@@ -63,6 +63,17 @@ tr.muted .itemname{color:#a0acba}
 .alsoneed{font-size:10px;color:#c2600c;font-weight:700;margin-top:2px}
 .aodrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:6px 10px;border-bottom:1px solid #eef2f7;font-size:13px}
 .aodrow a{color:#1c7bb4;font-weight:600;text-decoration:none}
+.rep h4{color:#0f2d55;font-size:14px;margin:16px 0 6px;border-bottom:2px solid #dbe4ee;padding-bottom:4px}
+.rep table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:4px}
+.rep th{text-align:left;padding:6px 8px;background:#e8f1fb;color:#1c4a78;font-weight:700;white-space:nowrap}
+.rep td{padding:6px 8px;border-bottom:1px solid #eef2f7}
+.rep td.n,.rep th.n{text-align:right;font-variant-numeric:tabular-nums}
+.rep .big{font-size:20px;font-weight:800;color:#0f2d55}
+.rep .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:6px}
+.rep .c{background:#f6f9fc;border-radius:10px;padding:10px 12px}
+.rep .c .l{font-size:10.5px;color:#6a7888;text-transform:uppercase;letter-spacing:.04em;font-weight:700}
+.rep .none{color:#8a978f;font-size:12.5px;padding:4px 0}
+@media(max-width:900px){.rep .cards{grid-template-columns:repeat(2,1fr)}}
 .pdate{font-size:11px;color:#a6b1bf}
 .note{font-size:12px;color:#c2600c;margin-top:3px}
 tr.gh td{background:#0f2d55;color:#fff;font-weight:800;font-size:14px}
@@ -99,6 +110,9 @@ body.is-staff .editoronly{display:none !important}
   td.countcol{border:1px solid #888;height:20px}
   tr.sub,tr.tot{display:none !important}
   .note,.minibtn{display:none !important}
+  body.repmode .card,body.repmode .jobcard,body.repmode .kpis,body.repmode .bar,body.repmode .rolebar,body.repmode .foot{display:none !important}
+  body.repmode #repPanel{display:block !important;border:none;padding:0}
+  body.repmode .rep table{page-break-inside:auto}
 }
 .countcol{display:none}
 </style>
@@ -139,6 +153,7 @@ body.is-staff .editoronly{display:none !important}
     <select id="supFilter"><option value="">All suppliers</option></select>
     <button class="btn editoronly" id="orderBtn">Generate Commsplus order</button>
     <button class="btn ghost" id="printBtn">Print stock-take</button>
+    <button class="btn ghost editoronly" id="repBtn">Monthly report</button>
   </div>
 
   <div id="orderPanel">
@@ -147,6 +162,16 @@ body.is-staff .editoronly{display:none !important}
       <span><button class="btn" id="copyOrderBtn">Copy</button> <button class="btn ghost" id="closeOrderBtn">Close</button></span>
     </div>
     <textarea id="orderText" readonly></textarea>
+  </div>
+
+  <div id="repPanel" style="display:none;background:#fff;border:1px solid #dbe4ee;border-radius:14px;padding:16px;margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap">
+      <strong style="color:#0f2d55">Monthly report</strong>
+      <span><input type="month" id="repMonth" style="font-size:14px;padding:7px 9px;border:1px solid #c8d4e1;border-radius:8px">
+      <button class="btn ghost" id="repPrint">Print</button>
+      <button class="btn ghost" id="repClose">Close</button></span>
+    </div>
+    <div id="repBody" style="font-size:14px"></div>
   </div>
 
   <div class="card">
@@ -409,8 +434,22 @@ function bind(){
       }
       var r=rec(state.items.filter(function(x){return x.id===id;})[0]);
       if(act==="order"){
-        var ref=prompt("Order reference / PO for "+r.item+" (optional):","")||"";
-        updateItem(id,{ordered:r.order, ordered_date:TODAY, order_ref:ref});
+        var qtyAns=prompt("How many "+r.item+" are you ordering?", String(r.outstanding||r.order));
+        if(qtyAns===null) return;
+        var oq=parseInt(qtyAns,10); if(isNaN(oq)||oq<1) return;
+        var ref=prompt("Order reference / PO (optional):","")||"";
+        var pAns=(prompt("What is this for?\n\n  S = stock replenishment\n  I = a customer install","S")||"").trim().toUpperCase();
+        var purpose=(pAns.charAt(0)==="I")?"install":"stock";
+        var cust="", fund="";
+        if(purpose==="install"){
+          cust=prompt("Customer name:","")||"";
+          var fAns=(prompt("How is it funded?\n\n  F = Finance\n  C = Cash (customer pays upfront)\n  L = Cloud (we fund it, no upfront)","L")||"").trim().toUpperCase();
+          fund = fAns.charAt(0)==="F" ? "finance" : fAns.charAt(0)==="C" ? "cash" : "cloud";
+        }
+        var already=+r.ordered||0;
+        updateItem(id,{ordered:already+oq, ordered_date:TODAY, order_ref:ref});
+        await sb.from("order_log").insert({item_id:r.id,item_name:r.item,supplier:r.supplier,qty:oq,unit_price:r.price,order_ref:ref,purpose:purpose,customer:cust,funding:fund,ordered_date:TODAY,created_by:state.email});
+        debounceFetch();
       }
       else if(act==="recv"){
         var owed=r.ordered||0;
@@ -424,6 +463,15 @@ function bind(){
         if(left>0){ patch.ordered=left; }
         else { patch.ordered=null; patch.ordered_date=null; patch.order_ref=""; }
         updateItem(id,patch);
+        var open=await sb.from("order_log").select("*").eq("item_id",r.id).neq("status","complete").order("ordered_date");
+        var rem=got;
+        for(var i=0;i<(open.data||[]).length && rem>0;i++){
+          var o=open.data[i], need=o.qty-o.received_qty;
+          if(need<=0) continue;
+          var take=Math.min(need,rem); rem-=take;
+          var nr=o.received_qty+take;
+          await sb.from("order_log").update({received_qty:nr, status:(nr>=o.qty?"complete":"part"), received_date:(nr>=o.qty?TODAY:null)}).eq("id",o.id);
+        }
       }
     });
   });
@@ -459,6 +507,90 @@ async function addJob(){
   }
   debounceFetch();
 }
+
+/* ---------- MONTHLY REPORT ---------- */
+function monthBounds(ym){ var p=ym.split("-"); var a=new Date(+p[0],+p[1]-1,1), b=new Date(+p[0],+p[1],1);
+  var f=function(d){return d.toISOString().slice(0,10);}; return {from:f(a),to:f(b),label:a.toLocaleDateString("en-AU",{month:"long",year:"numeric"})}; }
+function money(n){ return fmt(n||0); }
+async function buildReport(){
+  var ym=document.getElementById("repMonth").value; if(!ym) return;
+  var B=monthBounds(ym), el=document.getElementById("repBody");
+  el.innerHTML='<div class="none">Loading…</div>';
+  var ol=await sb.from("order_log").select("*").gte("ordered_date",B.from).lt("ordered_date",B.to).order("ordered_date");
+  var ph=await sb.from("price_history").select("*").gte("changed_at",B.from).lt("changed_at",B.to).order("changed_at");
+  var orders=ol.data||[], prices=ph.data||[];
+  var openNow=state.items.map(rec).filter(function(r){return r.ordered>0;});
+
+  var val=function(a){return a.reduce(function(s,o){return s+o.qty*(+o.unit_price||0);},0);};
+  var byFund={stock:[],finance:[],cash:[],cloud:[]};
+  orders.forEach(function(o){ var k=o.purpose==="stock"?"stock":(o.funding||"cloud"); if(byFund[k]) byFund[k].push(o); });
+  var cloudMonth=val(byFund.cloud);
+
+  var allCloud=await sb.from("order_log").select("qty,unit_price").eq("funding","cloud").lt("ordered_date",B.to);
+  var cloudCum=(allCloud.data||[]).reduce(function(s,o){return s+o.qty*(+o.unit_price||0);},0);
+
+  var h='<div class="rep">';
+  h+='<div style="color:#5a6b7d;font-size:12.5px;margin-bottom:8px">'+B.label+' &middot; all figures ex GST</div>';
+  h+='<div class="cards">'
+    +'<div class="c"><div class="l">Orders placed</div><div class="big">'+orders.length+'</div></div>'
+    +'<div class="c"><div class="l">Order value</div><div class="big">'+money(val(orders))+'</div></div>'
+    +'<div class="c"><div class="l">Cloud funded</div><div class="big">'+money(cloudMonth)+'</div></div>'
+    +'<div class="c"><div class="l">On back order now</div><div class="big">'+openNow.reduce(function(s,r){return s+r.ordered;},0)+'</div></div>'
+    +'</div>';
+
+  h+='<h4>What the stock was ordered for</h4>';
+  var names={stock:"Stock replenishment",finance:"Install &middot; Finance",cash:"Install &middot; Cash (customer paid upfront)",cloud:"Install &middot; Cloud (we funded it)"};
+  h+='<table><tr><th>Category</th><th class="n">Lines</th><th class="n">Units</th><th class="n">Value</th></tr>';
+  ["stock","finance","cash","cloud"].forEach(function(k){
+    var a=byFund[k]; h+='<tr><td>'+names[k]+'</td><td class="n">'+a.length+'</td><td class="n">'+a.reduce(function(s,o){return s+o.qty;},0)+'</td><td class="n">'+money(val(a))+'</td></tr>';
+  });
+  h+='</table>';
+  h+='<div style="background:#e9f3fb;border:1px solid #cfe1f2;border-radius:10px;padding:10px 13px;margin:10px 0;font-size:13px;color:#1c4a78">'
+    +'<b>Cloud exposure</b> — hardware WSC funded with no upfront payment: <b>'+money(cloudMonth)+'</b> this month, <b>'+money(cloudCum)+'</b> cumulative to date.</div>';
+
+  var ins=orders.filter(function(o){return o.purpose==="install";});
+  h+='<h4>Installs</h4>';
+  if(!ins.length) h+='<div class="none">No install stock ordered this month.</div>';
+  else{ h+='<table><tr><th>Customer</th><th>Item</th><th class="n">Qty</th><th>Funding</th><th class="n">Value</th><th>Ordered</th></tr>';
+    ins.forEach(function(o){ h+='<tr><td>'+esc(o.customer||"—")+'</td><td>'+esc(o.item_name)+'</td><td class="n">'+o.qty+'</td><td>'+esc((o.funding||"").toUpperCase())+'</td><td class="n">'+money(o.qty*o.unit_price)+'</td><td>'+o.ordered_date+'</td></tr>'; });
+    h+='</table>'; }
+
+  h+='<h4>Price changes</h4>';
+  if(!prices.length) h+='<div class="none">No price changes recorded this month.</div>';
+  else{ h+='<table><tr><th>Item</th><th>Supplier</th><th class="n">Was</th><th class="n">Now</th><th class="n">Change</th></tr>';
+    prices.forEach(function(p){ var d=(+p.new_price)-(+p.old_price), pc=p.old_price>0?(d/p.old_price*100):0;
+      h+='<tr><td>'+esc(p.item_name)+'</td><td>'+esc(p.supplier)+'</td><td class="n">'+money(p.old_price)+'</td><td class="n">'+money(p.new_price)+'</td><td class="n" style="color:'+(d>0?"#b21f1f":"#146c39")+'">'+(d>0?"+":"")+money(d)+' ('+(d>0?"+":"")+pc.toFixed(1)+'%)</td></tr>'; });
+    h+='</table>'; }
+
+  h+='<h4>Outstanding back orders</h4>';
+  if(!openNow.length) h+='<div class="none">Nothing outstanding.</div>';
+  else{ h+='<table><tr><th>Item</th><th>Supplier</th><th class="n">Owed</th><th>Ref</th><th class="n">Days</th><th class="n">Value</th></tr>';
+    openNow.sort(function(a,b){return (ageOf(b.odate)||0)-(ageOf(a.odate)||0);}).forEach(function(r){ var ag=ageOf(r.odate);
+      h+='<tr><td>'+esc(r.item)+'</td><td>'+esc(r.supplier)+'</td><td class="n">'+r.ordered+'</td><td>'+esc(r.oref||"—")+'</td><td class="n" style="'+(ag>14?"color:#b21f1f;font-weight:700":"")+'">'+(ag==null?"—":ag)+'</td><td class="n">'+money(r.ordered*r.price)+'</td></tr>'; });
+    h+='</table>'; }
+
+  var done=orders.filter(function(o){return o.status==="complete"&&o.received_date;});
+  h+='<h4>Supplier delivery performance</h4>';
+  if(!done.length) h+='<div class="none">No orders completed this month.</div>';
+  else{ var bs={};
+    done.forEach(function(o){ var d=Math.round((new Date(o.received_date)-new Date(o.ordered_date))/86400000);
+      (bs[o.supplier]=bs[o.supplier]||[]).push(d); });
+    h+='<table><tr><th>Supplier</th><th class="n">Orders filled</th><th class="n">Avg days</th><th class="n">Slowest</th></tr>';
+    Object.keys(bs).sort().forEach(function(k){ var a=bs[k], av=a.reduce(function(s,x){return s+x;},0)/a.length;
+      h+='<tr><td>'+esc(k)+'</td><td class="n">'+a.length+'</td><td class="n">'+av.toFixed(1)+'</td><td class="n">'+Math.max.apply(null,a)+'</td></tr>'; });
+    h+='</table>'; }
+
+  h+='</div>'; el.innerHTML=h;
+}
+document.getElementById("repBtn").addEventListener("click", function(){
+  var m=document.getElementById("repMonth");
+  if(!m.value) m.value=TODAY.slice(0,7);
+  document.getElementById("repPanel").style.display="block";
+  buildReport();
+});
+document.getElementById("repMonth").addEventListener("change", buildReport);
+document.getElementById("repClose").addEventListener("click", function(){ document.getElementById("repPanel").style.display="none"; });
+document.getElementById("repPrint").addEventListener("click", function(){ document.body.classList.add("repmode"); window.print(); setTimeout(function(){document.body.classList.remove("repmode");},500); });
 
 /* ---------- AODs ---------- */
 function aodMsg(t,bad){ var e=document.getElementById("aodMsg"); if(e){ e.style.color=bad?"#b21f1f":"#146c39"; e.textContent=t; clearTimeout(window._aodT); window._aodT=setTimeout(function(){e.textContent="";},8000); } }
