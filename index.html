@@ -58,6 +58,7 @@ tr.muted .itemname{color:#a0acba}
 .pill.fresh{background:#d7f5e1;color:#146c39}.pill.review{background:#fdeec2;color:#8a5a06}.pill.verify{background:#fcdada;color:#b21f1f;cursor:help}
 .jobtag{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;background:#e7eef7;color:#3a5c86;margin-left:6px}
 .jobtag.dem{background:#fdeec2;color:#8a5a06}
+.needval{display:inline-block;min-width:26px;padding:3px 9px;border-radius:999px;background:#fdeec2;color:#8a5a06;font-weight:800;font-size:15px}
 .badge.stale{background:#fcdada;color:#b21f1f}
 .ostat.stale{color:#b21f1f}
 .alsoneed{font-size:10px;color:#c2600c;font-weight:700;margin-top:2px}
@@ -191,7 +192,7 @@ body.is-staff .editoronly{display:none !important}
         <th data-k="item">Item</th>
         <th data-k="sku">SKU</th>
         <th class="num noprint" data-k="min">Minimum</th>
-        <th class="num noprint" data-k="sold">Sold</th>
+        <th class="num noprint" data-k="jobd">Needed</th>
         <th class="num noprint" data-k="have">In stock</th>
         <th class="num countcol">In stock</th>
         <th class="num noprint" data-k="order">To order</th>
@@ -391,10 +392,10 @@ function rowHtml(r, zi){
   var cls="zebra"+(zi%2)+(r.ordered>0?" ordered":(r.order>0?" needsorder":" muted"));
   var price = canEdit()? '<input class="cellinput price" data-id="'+r.id+'" data-f="price" type="number" min="0" step="0.01" value="'+r.price.toFixed(2)+'">' : '<span class="txtval">'+fmt(r.price)+'</span>';
   return '<tr class="'+cls+'" data-id="'+r.id+'">'
-    +'<td><span class="itemname">'+esc(r.item)+'</span>'+(r.jobd>0?' <span class="jobtag dem">+'+r.jobd+' for jobs</span>':'')+note+'<div><button class="needbtn" data-need="'+r.id+'">+ Need stock</button></div></td>'
+    +'<td><span class="itemname">'+esc(r.item)+'</span>'+note+'<div><button class="needbtn" data-need="'+r.id+'">+ Need stock</button></div></td>'
     +'<td class="sku">'+esc(r.sku||"-")+'</td>'
     +'<td class="num noprint">'+numCell(r.id,"min",r.min)+'</td>'
-    +'<td class="num noprint">'+numCell(r.id,"sold",r.sold)+'</td>'
+    +'<td class="num noprint">'+(r.jobd>0?'<span class="needval">'+r.jobd+'</span>':'<span class="tozero">0</span>')+'</td>'
     +'<td class="num noprint">'+numCell(r.id,"have",r.have)+'</td>'
     +'<td class="countcol">&nbsp;</td>'
     +'<td class="num noprint">'+orderCellHtml(r,false)+'</td>'
@@ -449,7 +450,7 @@ function render(){
   var tC=rows.reduce(function(s,r){return s+r.outCost;},0), tU=rows.reduce(function(s,r){return s+r.outstanding;},0);
   document.getElementById("tfoot").innerHTML='<tr class="tot"><td colspan="6">GRAND TOTAL &middot; '+rows.length+' items</td><td class="num noprint">'+tU+'</td><td class="noprint"></td><td class="num noprint">'+fmt(tC)+'</td><td class="noprint"></td></tr>';
   document.getElementById("foot").innerHTML = canEdit()
-    ? "To order = Minimum + Sold + Job needs − In stock − already on order (never below 0). Receiving asks how many arrived; the rest stays on back order. Edit the blue cells; Mark ordered → Received updates stock. Everything syncs live."
+    ? "To order = Minimum + Needed − In stock − already on order (never below 0). Use "+ Need stock" to add to Needed. Receiving asks how many arrived; the rest stays on back order. Edit the blue cells; Mark ordered → Received updates stock. Everything syncs live."
     : "Live view. You can add job items below; the rest is managed by the account owner.";
   bind();
   kpis(recRows);
