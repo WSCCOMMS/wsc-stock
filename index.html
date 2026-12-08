@@ -450,7 +450,7 @@ function render(){
   var tC=rows.reduce(function(s,r){return s+r.outCost;},0), tU=rows.reduce(function(s,r){return s+r.outstanding;},0);
   document.getElementById("tfoot").innerHTML='<tr class="tot"><td colspan="6">GRAND TOTAL &middot; '+rows.length+' items</td><td class="num noprint">'+tU+'</td><td class="noprint"></td><td class="num noprint">'+fmt(tC)+'</td><td class="noprint"></td></tr>';
   document.getElementById("foot").innerHTML = canEdit()
-    ? "To order = Minimum + Needed − In stock − already on order (never below 0). Use "+ Need stock" to add to Needed. Receiving asks how many arrived; the rest stays on back order. Edit the blue cells; Mark ordered → Received updates stock. Everything syncs live."
+    ? "To order = Minimum + Needed − In stock − already on order (never below 0). Use the + Need stock button to add to Needed. Receiving asks how many arrived; the rest stays on back order. Edit the blue cells; Mark ordered → Received updates stock. Everything syncs live."
     : "Live view. You can add job items below; the rest is managed by the account owner.";
   bind();
   kpis(recRows);
